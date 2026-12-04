@@ -37,6 +37,7 @@ input,select{font:inherit;width:100%;padding:12px;border-radius:10px;border:0;ma
 .wall button.sel{background:var(--ink);color:var(--bg)}
 .wall .g0{background:#2a9d8f}.wall .g1{background:#d62839}.wall .g2{background:#c77d14}.wall .g3{background:#6a4c93}
 .wall .miss{opacity:.55}
+.peek{margin:10px 0;color:var(--mute)}.peek summary{cursor:pointer;padding:6px 0}.peek[open]{color:var(--gold);font-weight:700}
 .vowel{font:800 1.7rem/1.3 ui-monospace,Menlo,monospace;letter-spacing:.08em;justify-content:center;text-align:center;padding:22px 8px}
 </style>
 </head>
@@ -92,18 +93,22 @@ function intro(r){stop();S.r=r;S.t=0;h(hdr()+`<h2>Round ${r}: ${ROUNDS[r][0]}</h
 const qs=()=>S.r==1?S.day.conn:S.day.seq;
 function board(){const l=qs();if(l.every(q=>q.done))return intro(S.r+1);
  h(hdr()+`<h2>${S.n>1?nm(S.t)+', pick':'Pick'} a symbol</h2><div class=grid6>${l.map((q,i)=>`<button ${q.done?'disabled':''} onclick="ask(${i})">${ICONS[i]}</button>`).join('')}</div>`)}
+// play → judge (buzzing team guesses, holder marks it) → steal if wrong (other team sees the rest) → rev
 function ask(i){S.q={i,shown:1,ph:'play'};frac=1;timer([60,40,30][S.lv],()=>buzz(1));qv()}
-function buzz(timeout){stop();S.q.ph='buzz';S.q.pts=timeout?0:[5,3,2,1][S.q.shown-1];qv()}
-function qv(){const Q=S.q,q=qs()[Q.i],seq=S.r==2,max=seq?3:4,n=Q.ph=='play'?Q.shown:max,o=nm(other());
+function buzz(timeout){stop();const Q=S.q;Q.pts=timeout?0:[5,3,2,1][Q.shown-1];Q.ph=timeout?(S.n>1?'steal':'rev'):'judge';qv()}
+function judge(ok){const Q=S.q;if(Q.ph=='judge'){if(ok)S.sc[S.t]+=Q.pts;Q.ph=ok||S.n<2?'rev':'steal'}else{if(ok)S.sc[other()]++;Q.ph='rev'}qv()}
+const peek=a=>`<details class=peek><summary>Peek at the answer (for whoever's judging)</summary>${a}</details>`;
+const marks=(p,neg)=>`<div class=row><button onclick="${neg?'vj':'judge'}(1)">Correct +${p}</button><button class=red onclick="${neg?'vj':'judge'}(0)">Wrong${neg&&S.n>1?' −1':''}</button></div>`;
+function qv(){const Q=S.q,q=qs()[Q.i],seq=S.r==2,max=seq?3:4,n=Q.ph=='play'||Q.ph=='judge'?Q.shown:max,o=nm(other()),
+ ans=seq?esc(q.clues[3])+`<small>${esc(q.a)}</small>`:esc(q.a);
  let c='';for(let k=0;k<4;k++)c+=k<n?`<div class=clue>${esc(q.clues[k])}</div>`:`<div class="clue hid">${seq&&k==3?'?':''}</div>`;
  let b='';
  if(Q.ph=='play')b=bar()+`<div class=pts>${[5,3,2,1][Q.shown-1]}</div>`+(Q.shown<max?`<button class=alt onclick="S.q.shown++;qv()">Next clue</button>`:'')+`<button class=red onclick="buzz()">Buzz in</button>`+(S.relaxed?`<button class=alt onclick="buzz(1)">Give up</button>`:"");
- if(Q.ph=='buzz')b=`<p>${Q.pts?'Say your answer out loud.':(S.relaxed?"No answer.":"Time's up!")}${S.n>1?` ${o}, ${Q.pts?"if you think they're wrong, say yours":'steal it for a bonus point'}.`:''}</p><button onclick="S.q.ph='rev';qv()">Reveal</button>`;
- if(Q.ph=='rev')b=`<div class=ans>${seq?esc(q.clues[3])+`<small>${esc(q.a)}</small>`:esc(q.a)}</div>`+(S.n>1
-  ?(Q.pts?`<button onclick="score(${S.t},${Q.pts})">${nm(S.t)} got it +${Q.pts}</button>`:'')+`<button class=alt onclick="score(${other()},1)">${o} stole it +1</button><button class=alt onclick="score(-1)">Nobody</button>`
-  :(Q.pts?`<button onclick="score(0,${Q.pts})">Got it +${Q.pts}</button>`:'')+`<button class=alt onclick="score(-1)">${Q.pts?'Missed':'Next'}</button>`);
+ if(Q.ph=='judge')b=`<p>${S.n>1?nm(S.t)+', say':'Say'} your answer out loud.</p>`+peek(ans)+marks(Q.pts);
+ if(Q.ph=='steal')b=`<p>${Q.pts?'Wrong!':S.relaxed?'No answer.':"Time's up!"} ${o}, here's every clue. Your guess for a bonus point?</p>`+peek(ans)+marks(1);
+ if(Q.ph=='rev')b=`<div class=ans>${ans}</div><button onclick="score()">Next</button>`;
  h(hdr()+(S.n>1?`<p class=sub>${nm(S.t)}'s question</p>`:'')+c+b)}
-function score(w,p){if(w>=0)S.sc[w]+=p;qs()[S.q.i].done=1;S.t=other();board()}
+function score(){qs()[S.q.i].done=1;S.t=other();board()}
 
 // --- round 3: the board ---
 const strikes=()=>S.lv==2||S.lv==1&&S.w.found.length>=2;
@@ -130,15 +135,17 @@ function named(ok){const W=S.w;W.named+=ok;W.rev=0;if(++W.ni<4)return nameV();
  <button class=red onclick="${more?'S.t=1;wallGo()':'intro(4)'}">${more?nm(1)+"'s board":'Round 4'}</button>`)}
 
 // --- round 4: vowel drop ---
+// q → judge (buzzer guesses) → steal for the other team if wrong → a (answer shown)
 function vowGo(){S.v={c:0,k:0,ph:'q'};vv()}
+function vb(t){S.v.ph='judge';S.v.by=t;vv()}
+function vj(ok){const V=S.v;S.sc[V.by]+=ok?1:S.n>1?-1:0;if(!ok&&V.ph=='judge'&&S.n>1){V.ph='steal';V.by=1-V.by}else V.ph='a';vv()}
 function vv(){const V=S.v,cat=S.day.vowels[V.c],cl=cat.clues[V.k];let b;
- if(V.ph=='q')b=S.n>1?`<div class=row>${[0,1].map(t=>`<button class=red onclick="S.v.ph='a';S.v.by=${t};vv()">${nm(t)}</button>`).join('')}</div><button class=alt onclick="S.v.ph='a';S.v.by=-1;vv()">Nobody, reveal it</button>`
-  :`<button class=red onclick="S.v.ph='a';S.v.by=0;vv()">Reveal</button>`;
- else b=`<div class=ans>${esc(cl.a)}</div>`+(V.by<0?`<button onclick="vs(0)">Next</button>`
-  :S.n>1?`<button onclick="vs(1)">${nm(V.by)} right +1</button><button class=alt onclick="vs(-1)">${nm(V.by)} wrong −1</button>`
-  :`<button onclick="vs(1)">Got it +1</button><button class=alt onclick="vs(0)">Missed</button>`);
- h(hdr()+`<p class=sub>Category ${V.c+1} of 4 · clue ${V.k+1} of 4</p><h2>${S.lv==2&&V.ph=="q"?"Mystery category":esc(cat.cat)}</h2><div class="clue vowel">${cl.q}</div>`+b)}
-function vs(p){const V=S.v;if(V.by>=0)S.sc[V.by]+=p;V.ph='q';if(++V.k==4){V.k=0;if(++V.c==4)return fin()}vv()}
+ if(V.ph=='q')b=(S.n>1?`<div class=row>${[0,1].map(t=>`<button class=red onclick="vb(${t})">${nm(t)}</button>`).join('')}</div>`:`<button class=red onclick="vb(0)">Buzz in</button>`)+`<button class=alt onclick="S.v.ph='a';vv()">No idea, show it</button>`;
+ if(V.ph=='judge')b=`<p>${S.n>1?nm(V.by)+', say':'Say'} your answer out loud.</p>`+peek(esc(cl.a))+marks(1,1);
+ if(V.ph=='steal')b=`<p>Wrong! ${nm(V.by)}, want to steal it?</p>`+peek(esc(cl.a))+marks(1,1)+`<button class=alt onclick="S.v.ph='a';vv()">Pass</button>`;
+ if(V.ph=='a')b=`<div class=ans>${esc(cl.a)}</div><button onclick="vs()">Next</button>`;
+ h(hdr()+`<p class=sub>Category ${V.c+1} of 4 · clue ${V.k+1} of 4</p><h2>${S.lv==2&&V.ph!='a'?"Mystery category":esc(cat.cat)}</h2><div class="clue vowel">${cl.q}</div>`+b)}
+function vs(){const V=S.v;V.ph='q';if(++V.k==4){V.k=0;if(++V.c==4)return fin()}vv()}
 
 function fin(){const[a,b]=S.sc;h(hdr()+`<h1>${S.n>1?(a==b?"It's a tie!":nm(a>b?0:1)+' wins!'):`${a} points`}</h1>
  <p class=sub>Fresh puzzles at midnight. Long drive? Pick an earlier date for another set.</p><button class=red onclick="home()">Play again</button>`)}
